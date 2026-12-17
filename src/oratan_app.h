@@ -20,6 +20,7 @@
 #include "fullscreen_toggle.h"
 #include "game_files.h"
 #include "options_menu.h"
+#include "performance.h"
 #include "relaunch.h"
 
 class OratanApp : public rex::ReXApp {
@@ -60,6 +61,7 @@ class OratanApp : public rex::ReXApp {
   }
 
   void OnPostLoadXexImage() override {
+    oratan::ApplyProcessPerformanceSettings();
     oratan::DumpGuestImageIfRequested(runtime());
     oratan::InstallCrashReport();
   }
