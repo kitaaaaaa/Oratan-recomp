@@ -62,6 +62,7 @@ class OratanApp : public rex::ReXApp {
 
   void OnPostLoadXexImage() override {
     oratan::ApplyProcessPerformanceSettings();
+    oratan::ApplyRendererDefaults();
     oratan::DumpGuestImageIfRequested(runtime());
     oratan::InstallCrashReport();
   }

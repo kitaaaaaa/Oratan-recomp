@@ -3,6 +3,7 @@
 
 #include "performance.h"
 
+#include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 
@@ -38,6 +39,22 @@ void ApplyProcessPerformanceSettings() {
   }
   // Windows 10 before 1709 has no power throttling and refuses the call.
   REXLOG_INFO("power throttling: not changed (error {})", GetLastError());
+}
+
+void ApplyRendererDefaults() {
+  // The D3D12 backend submits its command list to the GPU every time the
+  // game's ring buffer runs empty. Loading (character select above all)
+  // waits for the GPU thousands of times a second, so that meant thousands of
+  // driver submissions a second, each costing the game time while it waits;
+  // on laptops a submission costs much more. Submitting at the frame's end
+  // (and whenever the game reads GPU results) loads character select about
+  // 2.4 times faster, with battle unchanged. A value from the config file or
+  // the command line still wins.
+  constexpr const char* kSubmit = "d3d12_submit_on_primary_buffer_end";
+  if (rex::cvar::GetFlagSource(kSubmit) != rex::cvar::Source::kDefault) return;
+  if (rex::cvar::SetFlagByName(kSubmit, "false")) {
+    REXLOG_INFO("renderer: submitting GPU work per frame ({}=false)", kSubmit);
+  }
 }
 
 }  // namespace oratan
