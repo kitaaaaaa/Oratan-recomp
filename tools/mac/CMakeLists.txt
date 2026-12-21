@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.25)
+project(oratan_prepare LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+find_package(rexglue 0.10.0 REQUIRED CONFIG)
+add_executable(oratan_prepare prepare.cpp ../../src/game_files.cpp)
+target_include_directories(oratan_prepare PRIVATE ../../src)
+target_link_libraries(oratan_prepare PRIVATE rex::runtime)

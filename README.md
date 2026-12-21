@@ -174,6 +174,10 @@ crash or misbehave and are left out.
 | Xbox Live over the internet (host address) | Experimental, tested on one PC only |
 | Lockstep netplay (command line only) | Experimental, tested on one PC |
 
+## Apple Silicon Macs
+
+See the [macOS build and keyboard guide](tools/mac/README.md) for experimental native ARM64 support. The app uses Vulkan through MoltenVK and requires your own game files.
+
 ## Building from source
 
 Only needed if you want to work on the project.

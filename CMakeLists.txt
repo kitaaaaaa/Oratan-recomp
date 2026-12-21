@@ -46,6 +46,12 @@ set(ORATAN_SOURCES
     src/decomp/robot_loader.cpp
 )
 
+if(APPLE)
+    list(REMOVE_ITEM ORATAN_SOURCES src/branding.cpp src/relaunch.cpp
+        src/dual_monitor.cpp src/debug_tools.cpp src/select_pages.cpp)
+    list(APPEND ORATAN_SOURCES src/mac_host.cpp)
+endif()
+
 if(WIN32)
     # Version info resource. The toolchain is clang/lld, so prefer LLVM's
     # resource compiler (MSVC's rc.exe may not be on PATH).

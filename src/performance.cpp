@@ -11,7 +11,9 @@
 
 #include <thread>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 // Older SDK headers lack this flag (Windows 11).
 #ifndef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
@@ -21,6 +23,7 @@
 namespace oratan {
 
 void ApplyProcessPerformanceSettings() {
+#ifdef _WIN32
   PROCESS_POWER_THROTTLING_STATE state{};
   state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
   // Control both behaviours and turn both off.
@@ -39,6 +42,7 @@ void ApplyProcessPerformanceSettings() {
   }
   // Windows 10 before 1709 has no power throttling and refuses the call.
   REXLOG_INFO("power throttling: not changed (error {})", GetLastError());
+#endif
 }
 
 void ApplyRendererDefaults() {
