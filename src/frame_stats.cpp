@@ -21,7 +21,9 @@
 
 #include <fmt/format.h>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 REXCVAR_DEFINE_BOOL(log_fps, true, "Oratan", "Write the game's frame rate to the log every 5 seconds");
 REXCVAR_DEFINE_INT32(log_present_stack, 0, "Oratan",
@@ -68,11 +70,15 @@ void OnFrame() {
 // True if the guest word at `addr` is backed by committed, readable memory
 // (the top of a stack's back-chain can point anywhere).
 bool IsReadable(const uint8_t* base, uint32_t addr) {
+#ifdef _WIN32
   MEMORY_BASIC_INFORMATION info;
   if (!VirtualQuery(base + addr, &info, sizeof(info))) return false;
   constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
                               PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE;
   return info.State == MEM_COMMIT && (info.Protect & kReadable) && !(info.Protect & PAGE_GUARD);
+#else
+  return false;
+#endif
 }
 
 uint32_t LoadGuest32(const uint8_t* base, uint32_t addr) {

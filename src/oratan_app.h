@@ -3,6 +3,7 @@
 // ReXApp subclass: boot defaults and window setup.
 
 #pragma once
+#include <cstdlib>
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -49,6 +50,30 @@ class OratanApp : public rex::ReXApp {
         std::exit(1);
       }
     }
+#ifdef __APPLE__
+    auto mac_default = [](const char* name, const char* value) {
+      if (rex::cvar::GetFlagSource(name) == rex::cvar::Source::kDefault)
+        rex::cvar::SetFlagByName(name, value);
+    };
+    mac_default("audio_maxqframes", "12");
+    mac_default("mnk_mode", "true");
+    mac_default("fullscreen", "false");
+    mac_default("async_shader_compilation", "false");
+    mac_default("vulkan_async_skip_incomplete_frames", "false");
+    mac_default("vulkan_dynamic_rendering", "false");
+    if (const char* home = std::getenv("HOME")) {
+      auto root = std::filesystem::path(home) / "Library/Application Support/Oratan";
+      std::filesystem::create_directories(root);
+      paths.config_path = root / "oratan.toml";
+      if (rex::cvar::GetFlagSource("user_data_root") == rex::cvar::Source::kDefault) {
+        paths.user_data_root = root;
+        if (rex::cvar::GetFlagSource("cache_root") == rex::cvar::Source::kDefault)
+          paths.cache_root = root / "cache";
+      }
+      if (rex::cvar::GetFlagSource("log_file") == rex::cvar::Source::kDefault)
+        rex::cvar::SetFlagByName("log_file", (root / "oratan.log").string());
+    }
+#endif
     config_path_ = paths.config_path;
     // XBLA titles run as the trial unless the full-game license bit is set.
     rex::cvar::SetFlagByName("license_mask", "1");

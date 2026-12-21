@@ -1,0 +1,140 @@
+diff --git a/include/rex/audio/sdl/sdl_audio_driver.h b/include/rex/audio/sdl/sdl_audio_driver.h
+index f8949cae..a62a6ac7 100644
+--- a/include/rex/audio/sdl/sdl_audio_driver.h
++++ b/include/rex/audio/sdl/sdl_audio_driver.h
+@@ -48,6 +48,12 @@ class SDLAudioDriver : public AudioDriver {
+   static const uint32_t frame_size_ = sizeof(float) * frame_samples_;
+   std::queue<float*> frames_queued_ = {};
+   std::stack<float*> frames_unused_ = {};
++  float last_sample_[2] = {};
++  float peak_ = 0;
++  float max_step_ = 0;
++  float max_boundary_step_ = 0;
++  uint64_t submitted_frames_ = 0;
++  uint64_t missing_frames_ = 0;
+   std::mutex frames_mutex_ = {};
+ };
+
+diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
+index 20a2cd84..bcadc737 100644
+--- a/src/audio/sdl/sdl_audio_driver.cpp
++++ b/src/audio/sdl/sdl_audio_driver.cpp
+@@ -12,6 +12,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <cstring>
++#include <cmath>
+
+ #include <rex/assert.h>
+ #include <rex/audio/conversion.h>
+@@ -37,6 +38,10 @@ SDLAudioDriver::~SDLAudioDriver() {
+ }
+
+ bool SDLAudioDriver::Initialize() {
++#ifdef __APPLE__
++  // Deliver two guest blocks per callback to reduce bursts of CPU work.
++  SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
++#endif
+   // Set audio category for proper OS audio handling
+   SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
+
+@@ -54,7 +59,17 @@ bool SDLAudioDriver::Initialize() {
+   desired_spec.freq = frame_frequency_;
+   desired_spec.format = SDL_AUDIO_F32LE;
+   desired_spec.channels = frame_channels_;
+-  sdl_device_channels_ = frame_channels_;
++#ifdef __APPLE__
++  // CoreAudio can accept a requested 5.1 layout even for stereo headphones.
++  // Inspect the hardware before SDL negotiates the stream format.
++  SDL_AudioSpec hardware{};
++  if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &hardware, nullptr) ||
++      hardware.channels < 6) {
++    desired_spec.channels = 2;
++  }
++  REXAPU_INFO("CoreAudio default before open: {} channels, {} Hz", hardware.channels, hardware.freq);
++#endif
++  sdl_device_channels_ = desired_spec.channels;
+   sdl_stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &desired_spec,
+                                           SDLCallback, this);
+   if (!sdl_stream_) {
+@@ -75,7 +90,7 @@ bool SDLAudioDriver::Initialize() {
+
+   // A 1-channel device gets the stereo fold too, then SDL collapses to mono.
+   // Handing it a 6ch stream instead would use SDL's own downmix.
+-  if (obtained_spec.channels <= 2) {
++  if (obtained_spec.channels <= 2 && desired_spec.channels != 2) {
+     SDL_DestroyAudioStream(sdl_stream_);
+     sdl_stream_ = nullptr;
+     desired_spec.channels = 2;
+@@ -124,18 +139,24 @@ void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
+
+   std::memcpy(output_frame, input_frame, frame_samples_ * sizeof(float));
+
+-  static uint32_t sdl_submit_count = 0;
+-  if (sdl_submit_count < 10) {
+-    REXAPU_DEBUG("SDLAudioDriver::SubmitFrame: frame_ptr={:08X} queued_count={}", frame_ptr,
+-                 frames_queued_.size() + 1);
+-    sdl_submit_count++;
+-  }
+-
++  uint64_t submitted, missing;
++  float peak, step, boundary;
+   {
+     std::unique_lock<std::mutex> guard(frames_mutex_);
+     frames_queued_.push(output_frame);
++    submitted = ++submitted_frames_;
++    missing = missing_frames_;
++    peak = peak_;
++    step = max_step_;
++    boundary = max_boundary_step_;
++    if (submitted % 1875 == 0) peak_ = max_step_ = max_boundary_step_ = 0;
+     PROFILE_BUFFER_QUEUE_DEPTH(static_cast<int64_t>(frames_queued_.size()));
+   }
++  if (submitted % 1875 == 0) {
++    REXAPU_INFO("Stereo peak {:.4f}, largest step {:.4f}, block boundary step {:.4f}", peak, step, boundary);
++    REXAPU_INFO("Audio: {} blocks submitted, {} silent underrun blocks since first submission",
++                submitted, missing);
++  }
+ }
+
+ void SDLAudioDriver::Shutdown() {
+@@ -175,17 +196,18 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+     return;
+   }
+   // Snapshot once. A change mid-callback would split the frame across two mixes.
+-  const StereoFold fold = GetStereoFold();
++  StereoFold fold = GetStereoFold();
++#ifdef __APPLE__
++  // Leave headroom for simultaneous full-scale front, center and rear channels.
++  fold.scale = std::min(fold.scale, 0.98f / (1.0f + std::abs(fold.center) +
++      std::abs(fold.surround) + std::abs(fold.lfe)));
++#endif
+   const SurroundMix mix = GetSurroundMix();
+   const float gain = GetOutputGain();
+   while (additional_amount > 0) {
+-    static uint32_t sdl_callback_count = 0;
+     std::unique_lock<std::mutex> guard(driver->frames_mutex_);
+     if (driver->frames_queued_.empty()) {
+-      if (sdl_callback_count < 10) {
+-        REXAPU_DEBUG("SDLCallback: no frames queued (silence)");
+-        sdl_callback_count++;
+-      }
++      if (driver->submitted_frames_) ++driver->missing_frames_;
+       std::memset(data, 0, len);
+       if (!SDL_PutAudioStreamData(stream, data, len)) {
+         REXAPU_ERROR("SDL_PutAudioStreamData() failed while filling silence: {}", SDL_GetError());
+@@ -202,6 +224,14 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+           case 2:
+             conversion::sequential_6_BE_to_interleaved_2_LE(data, buffer, channel_samples_, fold,
+                                                             gain);
++            for (int i = 0; i < sample_count; ++i) {
++              float& previous = driver->last_sample_[i % 2];
++              float delta = std::abs(data[i] - previous);
++              driver->peak_ = std::max(driver->peak_, std::abs(data[i]));
++              auto& max_step = i < 2 ? driver->max_boundary_step_ : driver->max_step_;
++              max_step = std::max(max_step, delta);
++              previous = data[i];
++            }
+             break;
+           case 6:
+             conversion::sequential_6_BE_to_interleaved_6_LE(data, buffer, channel_samples_, mix,

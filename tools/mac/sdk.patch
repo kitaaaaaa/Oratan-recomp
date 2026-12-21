@@ -1,0 +1,44 @@
+diff --git a/src/kernel/xam/xam_enum.cpp b/src/kernel/xam/xam_enum.cpp
+index e751dc57..a8909d3e 100644
+--- a/src/kernel/xam/xam_enum.cpp
++++ b/src/kernel/xam/xam_enum.cpp
+@@ -19,12 +19,10 @@
+ #include <rex/system/xenumerator.h>
+ #include <rex/system/xtypes.h>
+
+-#if REX_PLATFORM_WIN32
+ #include <rex/platform.h>
+ #include <rex/system/system_link.h>
+
+ #include <atomic>
+-#endif
+
+ #include <fmt/format.h>
+
+diff --git a/src/system/system_link.cpp b/src/system/system_link.cpp
+index 544a4875..0305cbe1 100644
+--- a/src/system/system_link.cpp
++++ b/src/system/system_link.cpp
+@@ -26,6 +26,7 @@
+ #else
+ #include <arpa/inet.h>
+ #include <ifaddrs.h>
++#include <netdb.h>
+ #include <net/if.h>
+ #include <netinet/in.h>
+ #include <sys/socket.h>
+diff --git a/src/system/xsocket.cpp b/src/system/xsocket.cpp
+index 7bd895cf..f671e770 100644
+--- a/src/system/xsocket.cpp
++++ b/src/system/xsocket.cpp
+@@ -9,6 +9,10 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+
++#ifdef __APPLE__
++#include <sys/select.h>
++#include <unistd.h>
++#endif
+ #include <algorithm>
+ #include <atomic>
+ #include <cerrno>
